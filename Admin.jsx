@@ -327,6 +327,8 @@ function Disc() {
 function Cfg() {
   const { settings, load, toast } = useStore()
   const so = settings.socials || {}
+  const [qrBusy, setQrBusy] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [f, setF] = useState({
     store_name: settings.store_name || '',
     whatsapp: settings.whatsapp || '',
@@ -337,40 +339,92 @@ function Cfg() {
     facebook: so.facebook || '',
     tiktok: so.tiktok || '',
     theme: settings.theme || 'default',
+    qr_image: settings.qr_image || '',
   })
-  const set = (k, v) => setF({ ...f, [k]: v })
-  const save = async () => {
-    if (f.whatsapp.replace(/\D/g, '').length < 8) return toast('Escribe un WhatsApp válido con código de país')
-    const { error } = await supabase.from('settings').update({
-      store_name: f.store_name || 'COSMIX',
-      whatsapp: f.whatsapp.replace(/\D/g, ''),
-      contact: f.contact,
-      delivery_info: f.delivery_info,
-      promo_message: f.promo_message,
-      socials: { instagram: f.instagram, facebook: f.facebook, tiktok: f.tiktok },
-      theme: f.theme || 'default',
-    }).eq('id', 1)
-    if (error) toast(error.message)
-    else {
-      toast('Configuración guardada ✅')
-      document.body.dataset.theme = f.theme || 'default'
-      load()
+
+  // Sincronizar el formulario cuando settings llega o se actualiza desde Supabase
+  useEffect(() => {
+    const s = settings.socials || {}
+    setF({
+      store_name: settings.store_name || '',
+      whatsapp: settings.whatsapp || '',
+      contact: settings.contact || '',
+      delivery_info: settings.delivery_info || '',
+      promo_message: settings.promo_message || '',
+      instagram: s.instagram || '',
+      facebook: s.facebook || '',
+      tiktok: s.tiktok || '',
+      theme: settings.theme || 'default',
+      qr_image: settings.qr_image || '',
+    })
+  }, [settings])
+
+  const set = (k, v) => setF((prev) => ({ ...prev, [k]: v }))
+
+  // Guarda en la tabla settings (id = 1). Usa upsert por si la fila aún no existe.
+  const persist = async (patch, okMsg) => {
+    const row = {
+      id: 1,
+      store_name: (patch.store_name ?? f.store_name) || 'COSMIX',
+      whatsapp: String((patch.whatsapp ?? f.whatsapp) || '').replace(/\D/g, ''),
+      contact: patch.contact ?? f.contact ?? '',
+      delivery_info: patch.delivery_info ?? f.delivery_info ?? '',
+      promo_message: patch.promo_message ?? f.promo_message ?? '',
+      socials: {
+        instagram: patch.instagram ?? f.instagram ?? '',
+        facebook: patch.facebook ?? f.facebook ?? '',
+        tiktok: patch.tiktok ?? f.tiktok ?? '',
+      },
+      theme: patch.theme ?? f.theme ?? 'default',
+      qr_image: patch.qr_image !== undefined ? (patch.qr_image || null) : (f.qr_image || null),
     }
+    // Solo exigir WhatsApp al guardar el formulario completo (no al cambiar tema/QR)
+    const isPartial = Object.keys(patch).length > 0
+    if (!isPartial && row.whatsapp.length < 8) {
+      toast('Escribe un WhatsApp válido con código de país')
+      return false
+    }
+    setSaving(true)
+    const { error } = await supabase.from('settings').upsert(row, { onConflict: 'id' })
+    setSaving(false)
+    if (error) {
+      toast(error.message.includes('column') || error.message.includes('qr_image') || error.message.includes('theme')
+        ? 'Falta una columna en Supabase. Ejecuta el SQL del README (theme + qr_image).'
+        : error.message)
+      return false
+    }
+    if (row.theme) document.body.dataset.theme = row.theme
+    toast(okMsg || 'Configuración guardada ✅')
+    load()
+    return true
   }
+
+  const save = () => persist({})
+
+  const setTheme = async (id) => {
+    set('theme', id)
+    document.body.dataset.theme = id
+    await persist({ theme: id }, 'Tema guardado en la base de datos ✅')
+  }
+
   const F = ([k, l]) => <label className="fld" key={k}>{l}<input value={f[k]} onChange={(e) => set(k, e.target.value)} /></label>
   return (
     <>
+      <div className="note" style={{ marginBottom: 12 }}>
+        Todo lo de esta pantalla se guarda en Supabase y se ve en cualquier dispositivo.
+      </div>
       {[['store_name', 'Nombre de la tienda'], ['whatsapp', 'WhatsApp (con código de país)'], ['contact', 'Información de contacto'], ['delivery_info', 'Información de entregas'], ['promo_message', 'Mensaje promocional (barra superior)'], ['instagram', 'Instagram'], ['facebook', 'Facebook'], ['tiktok', 'TikTok']].map(F)}
 
       <h3 style={{ marginTop: 20 }}>🎨 Tema de temporada</h3>
-      <div className="note">El tema se aplica a todos los clientes al instante (colores + efectos).</div>
+      <div className="note">Al elegir un tema se guarda al instante en la base de datos (todos los clientes lo ven).</div>
       <div className="chips" style={{ flexWrap: 'wrap' }}>
         {THEMES.map((t) => (
           <button
             key={t.id}
             className={'chip glass press' + (f.theme === t.id ? ' on' : '')}
-            onClick={() => set('theme', t.id)}
+            onClick={() => setTheme(t.id)}
             style={{ fontSize: 14, padding: '10px 14px' }}
+            disabled={saving}
           >
             {t.emoji} {t.name}
           </button>
@@ -378,11 +432,14 @@ function Cfg() {
       </div>
 
       <h3 style={{ marginTop: 20 }}>📲 Código QR de pago</h3>
-      <div className="note">Sube la imagen de tu QR (Yape, QR bancario, etc.). Se mostrará cuando el cliente elija “Pago por QR”.</div>
+      <div className="note">Al subir el QR se guarda al instante en la base de datos. Se mostrará cuando el cliente elija “Pago por QR”.</div>
       {f.qr_image && (
         <div className="qr-preview glass" style={{ marginBottom: 10 }}>
           <img src={f.qr_image} alt="QR" style={{ maxWidth: 180, borderRadius: 12, display: 'block', margin: '0 auto' }} />
-          <button className="btn g sm press" style={{ marginTop: 8 }} onClick={() => set('qr_image', '')}>Quitar QR</button>
+          <button className="btn g sm press" style={{ marginTop: 8 }} disabled={saving} onClick={async () => {
+            set('qr_image', '')
+            await persist({ qr_image: null }, 'QR eliminado de la base de datos')
+          }}>Quitar QR</button>
         </div>
       )}
       <label className="chip glass press" style={{ padding: '14px 18px', display: 'inline-block' }}>
@@ -398,11 +455,13 @@ function Cfg() {
           if (error) { toast('Error al subir: ' + error.message); return }
           const url = supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl
           set('qr_image', url)
-          toast('QR subido ✅')
+          await persist({ qr_image: url }, 'QR guardado en la base de datos ✅')
         }} />
       </label>
 
-      <button className="btn p press" style={{ marginTop: 16 }} onClick={save}>Guardar configuración</button>
+      <button className="btn p press" style={{ marginTop: 16 }} disabled={saving} onClick={save}>
+        {saving ? 'Guardando…' : 'Guardar configuración'}
+      </button>
     </>
   )
 }

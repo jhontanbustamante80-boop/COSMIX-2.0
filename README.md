@@ -27,8 +27,9 @@ VITE_ADMIN_EMAIL=tu@email.com   # opcional: oculta el campo email en login
 Ejecuta esto en el **SQL Editor** de Supabase:
 
 ```sql
--- 1) Columna de tema en settings
+-- 1) Columnas nuevas en settings (tema + imagen QR de pago)
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS theme text DEFAULT 'default';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS qr_image text;
 
 -- 2) (Opcional pero recomendado) Fecha de entrega en pedidos
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_date date;
@@ -57,6 +58,6 @@ Si no, los productos con `sold_count = 0` (o NULL) aparecen en “Productos sin 
 2. En Vercel: añade/verifica las variables de entorno.
 3. Redeploy.
 4. Ejecuta el SQL de arriba en Supabase.
-5. En Admin → Ajustes elige el tema de temporada.
+5. En Admin → Ajustes elige el tema de temporada y guarda.
 
 No hace falta cambiar nada más en Vercel salvo las env vars si aún no las tienes.
