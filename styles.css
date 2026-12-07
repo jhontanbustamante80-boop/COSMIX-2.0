@@ -139,3 +139,39 @@ body[data-theme="pascua"] .banner{background:linear-gradient(120deg,rgba(102,187
 .welcome-tips li{padding:6px 0}
 
 .theme-banner .cta{position:relative;z-index:1}
+
+/* ===== Modo oscuro manual ===== */
+body[data-dark="1"]{
+  --bg1:#2a1530;--bg2:#1d1838;--bg3:#241431;
+  --ink:#fbeaf6;--mut:#c7aedb;
+  --glass:rgba(255,255,255,.09);--glass2:rgba(255,255,255,.16);
+  --line:rgba(255,255,255,.2);--sh:0 10px 30px rgba(0,0,0,.35)
+}
+body[data-dark="0"]{
+  /* fuerza claro aunque el sistema esté en oscuro */
+  --bg1:#ffe3f0;--bg2:#e9ddff;--bg3:#fff6fb;
+  --ink:#3b2748;--mut:#7d6a8d;
+  --glass:rgba(255,255,255,.46);--glass2:rgba(255,255,255,.72);
+  --line:rgba(255,255,255,.8);--sh:0 10px 30px rgba(170,110,200,.18)
+}
+
+/* ===== Banner oferta relámpago ===== */
+.ann.flash-banner{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  background:linear-gradient(105deg,#ff3d71,#ff8fbf 40%,#b79cff);
+  padding:12px 16px;border-radius:18px;color:#fff;font-weight:700;
+  animation:flashPulse 1.8s ease-in-out infinite;
+  box-shadow:0 0 0 0 rgba(255,61,113,.45);
+}
+.flash-left{font-size:13px;letter-spacing:.3px}
+.flash-mid{font-size:12px;opacity:.95;flex:1;text-align:center}
+.flash-cd{font-family:ui-monospace,monospace;font-size:14px;background:rgba(0,0,0,.22);padding:4px 10px;border-radius:12px}
+@keyframes flashPulse{
+  0%,100%{box-shadow:0 0 0 0 rgba(255,61,113,.4)}
+  50%{box-shadow:0 0 0 8px rgba(255,61,113,0)}
+}
+
+/* ===== Caja QR en checkout ===== */
+.qr-box{border-radius:20px;padding:14px;text-align:center;margin:10px 0}
+.qr-box img{max-width:220px;width:100%;border-radius:14px;background:#fff;padding:8px}
+.qr-preview{border-radius:18px;padding:12px;text-align:center}

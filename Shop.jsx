@@ -43,11 +43,18 @@ function Card({ p, cat, onOpen, i = 0 }) {
 }
 
 function ProductSheet({ p, cat, onClose, goCart }) {
-  const { add, inCart, favs, toggleFav, toast } = useStore()
+  const { add, inCart, favs, toggleFav, toast, products, cats } = useStore()
   const [q, setQ] = useState(1)
   const [img, setImg] = useState(0)
   const [vs, setVs] = useState({})
   const groups = p.variants || []
+  const related = products
+    .filter((x) => x.active && x.id !== p.id && x.category_id === p.category_id && x.stock > 0)
+    .slice(0, 6)
+  if (related.length < 3) {
+    const more = products.filter((x) => x.active && x.id !== p.id && x.stock > 0 && !related.find((r) => r.id === x.id)).slice(0, 6 - related.length)
+    related.push(...more)
+  }
   const nImg = p.images?.length || 1
   const d = discOf(p), left = Math.max(0, p.stock - inCart(p.id))
   const pick = () => (groups.some((g) => !vs[g.n]) ? null : groups.map((g) => g.n + ': ' + vs[g.n]).join(', '))
@@ -91,6 +98,31 @@ function ProductSheet({ p, cat, onClose, goCart }) {
       <button className="btn p press" disabled={left <= 0} onClick={() => go(false)}>{p.stock <= 0 ? 'Producto agotado' : left <= 0 ? 'Ya tienes todo el stock en tu carrito' : 'Agregar al carrito'}</button>
       <button className="btn g press" onClick={() => { toggleFav(p.id); sfx.fav() }}>{favs.includes(p.id) ? '♥ Quitar de favoritos' : '♡ Agregar a favoritos'}</button>
       <button className="btn w press" disabled={left <= 0} onClick={() => go(true)}>Comprar por WhatsApp</button>
+      {related.length > 0 && (
+        <>
+          <h3 style={{ marginTop: 18, marginBottom: 8 }}>También te puede gustar</h3>
+          <div className="row" style={{ marginBottom: 8 }}>
+            {related.map((rp) => {
+              const rc = cats.find((c) => c.id === rp.category_id)
+              return (
+                <div key={rp.id} className="card glass" style={{ flex: '0 0 140px', cursor: 'pointer' }} onClick={() => { onClose(); setTimeout(() => goCart && null, 0) }}>
+                  <div className="artw" onClick={(e) => { e.stopPropagation(); /* reopen handled below */ }}>
+                    <Art p={rp} cat={rc} />
+                  </div>
+                  <div className="nm" style={{ minHeight: 28 }}>{rp.name}</div>
+                  <div className="pr"><span><b>{bs(priceOf(rp))}</b></span></div>
+                  <button className="btn g sm press" style={{ width: '100%', marginTop: 4 }} onClick={(e) => {
+                    e.stopPropagation()
+                    // close current and open related by setting open via parent - use a custom event
+                    window.dispatchEvent(new CustomEvent('cx-open-product', { detail: rp.id }))
+                    onClose()
+                  }}>Ver</button>
+                </div>
+              )
+            })}
+          </div>
+        </>
+      )}
     </Sheet>
   )
 }
@@ -98,7 +130,7 @@ function ProductSheet({ p, cat, onClose, goCart }) {
 function CartSheet({ onClose }) {
   const { items, total, count, setQty, removeKey, clearCart, settings, toast, saveOrderLocal } = useStore()
   const [step, setStep] = useState(0)
-  const [f, setF] = useState({ name: '', phone: '', address: '', pay: 'qr', delivery_date: '' })
+  const [f, setF] = useState({ name: '', phone: '', address: '', pay: 'qr', delivery_date: '', gift: false, gift_msg: '', coupon: '' })
   const [err, setErr] = useState({})
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(null)
@@ -145,9 +177,15 @@ function CartSheet({ onClose }) {
     finish(data, wa)
   }
 
+  const couponPct = f.coupon.trim() === 'NAVIDAD15' ? 15 : ['COSMIX10','BIENVENIDA'].includes(f.coupon.trim()) ? 10 : 0
+  const discounted = couponPct ? Math.round(total * (1 - couponPct / 100) * 100) / 100 : total
+
   const finish = (data, wa) => {
     const lines = items.map((x) => `• ${x.q} × ${x.p.name}${x.v ? ' (' + x.v + ')' : ''} — ${bs(priceOf(x.p) * x.q)}`)
-    const text = `Hola, quiero hacer un pedido en ${settings.store_name || 'COSMIX'}:\n\n*Pedido:* ${data?.code || ''}\n*Cliente:* ${f.name}\n*Contacto:* ${f.phone}\n*Entrega:* ${f.address}\n*Fecha de entrega:* ${f.delivery_date || 'A coordinar'}\n*Pago:* ${f.pay === 'qr' ? 'QR' : 'Efectivo'}\n\n*Productos:*\n${lines.join('\n')}\n\n*Total: ${bs(data?.total ?? total)}*\n\n` +
+    const giftLine = f.gift ? `\n*Regalo:* Sí${f.gift_msg ? ' — "' + f.gift_msg + '"' : ''}` : ''
+    const couponLine = couponPct ? `\n*Cupón:* ${f.coupon.trim()} (−${couponPct}%)` : ''
+    const finalTotal = couponPct ? discounted : (data?.total ?? total)
+    const text = `Hola, quiero hacer un pedido en ${settings.store_name || 'COSMIX'}:\n\n*Pedido:* ${data?.code || ''}\n*Cliente:* ${f.name}\n*Contacto:* ${f.phone}\n*Entrega:* ${f.address}\n*Fecha de entrega:* ${f.delivery_date || 'A coordinar'}\n*Pago:* ${f.pay === 'qr' ? 'QR' : 'Efectivo'}${giftLine}${couponLine}\n\n*Productos:*\n${lines.join('\n')}\n\n*Total: ${bs(finalTotal)}*\n\n` +
       (f.pay === 'qr' ? 'Pagaré por QR. Envíame el código QR para pagar, por favor. 🙏' : 'Pagaré en efectivo al recibir mi pedido. 🙏')
     setDone({ url: 'https://wa.me/' + wa + '?text=' + encodeURIComponent(text), code: data?.code })
     try { localStorage.setItem('cx_track', JSON.stringify({ code: data?.code, phone: f.phone })) } catch { /* */ }
@@ -207,14 +245,38 @@ function CartSheet({ onClose }) {
           <label className="fld">Fecha de entrega deseada
             <input type="date" min={minDate} value={f.delivery_date} onChange={(e) => set('delivery_date', e.target.value)} />
           </label>{err.delivery_date && <div className="er">{err.delivery_date}</div>}
+          <label className="fld" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <input type="checkbox" checked={f.gift} onChange={(e) => set('gift', e.target.checked)} />
+            Es un regalo 🎁
+          </label>
+          {f.gift && (
+            <label className="fld">Mensaje del regalo
+              <input value={f.gift_msg} onChange={(e) => set('gift_msg', e.target.value)} placeholder="Feliz cumpleaños..." maxLength={120} />
+            </label>
+          )}
+          <label className="fld">Cupón de descuento
+            <input value={f.coupon} onChange={(e) => set('coupon', e.target.value.toUpperCase())} placeholder="Ej: COSMIX10" autoCapitalize="characters" />
+          </label>
+          {f.coupon && !['COSMIX10','BIENVENIDA','NAVIDAD15'].includes(f.coupon.trim()) && <div className="er">Cupón no válido</div>}
+          {['COSMIX10','BIENVENIDA'].includes(f.coupon.trim()) && <div className="note">✅ Cupón aplicado: −10%</div>}
+          {f.coupon.trim() === 'NAVIDAD15' && <div className="note">✅ Cupón aplicado: −15%</div>}
           <div className="fld">Forma de pago
             <div className="pay">
               <button className={'glass press' + (f.pay === 'qr' ? ' on' : '')} onClick={() => set('pay', 'qr')}>📲 Pago por QR</button>
               <button className={'glass press' + (f.pay === 'ef' ? ' on' : '')} onClick={() => set('pay', 'ef')}>💵 Efectivo</button>
             </div>
           </div>
-          <div className="note">{f.pay === 'qr' ? 'Te enviaremos el código QR por WhatsApp para pagar.' : 'Pagas en efectivo al recibir tu pedido.'}</div>
-          <div className="tot b"><span>Total</span><span>{bs(total)}</span></div>
+          {f.pay === 'qr' && settings.qr_image ? (
+            <div className="qr-box glass">
+              <img src={settings.qr_image} alt="Código QR de pago" />
+              <div className="note" style={{ margin: '8px 0 0' }}>Escanea este QR para pagar. Luego envía el comprobante por WhatsApp.</div>
+            </div>
+          ) : (
+            <div className="note">{f.pay === 'qr' ? 'Te enviaremos el código QR por WhatsApp para pagar.' : 'Pagas en efectivo al recibir tu pedido.'}</div>
+          )}
+          {couponPct > 0 && <div className="tot"><span>Subtotal</span><span>{bs(total)}</span></div>}
+          {couponPct > 0 && <div className="tot"><span>Descuento (−{couponPct}%)</span><span>−{bs(total - discounted)}</span></div>}
+          <div className="tot b"><span>Total</span><span>{bs(couponPct ? discounted : total)}</span></div>
           {err.top && <div className="er">{err.top}</div>}
           <button className="btn w press" disabled={busy} onClick={send}>{busy ? 'Verificando existencias…' : 'Enviar pedido'}</button>
           <button className="btn g press" onClick={() => setStep(0)}>Volver al carrito</button>
@@ -318,6 +380,33 @@ export default function Shop({ onAdmin }) {
   const [snd, setSnd] = useState(soundOn())
   const [mus, setMus] = useState(musicEnabled())
   const [showAll, setShowAll] = useState(false)
+  const [dark, setDark] = useState(() => {
+    try { return localStorage.getItem('cx_dark') === '1' } catch { return false }
+  })
+  useEffect(() => {
+    document.body.dataset.dark = dark ? '1' : '0'
+    try { localStorage.setItem('cx_dark', dark ? '1' : '0') } catch {}
+  }, [dark])
+  useEffect(() => {
+    const h = (e) => { if (e.detail) setOpenId(e.detail) }
+    window.addEventListener('cx-open-product', h)
+    return () => window.removeEventListener('cx-open-product', h)
+  }, [])
+  const PHRASES = [
+    ['Brilla con', 'tu mejor versión'],
+    ['Tu estilo,', 'tu momento'],
+    ['Belleza que', 'se nota'],
+    ['Look perfecto,', 'cada día'],
+    ['Siéntete única', 'hoy'],
+    ['Glow up', 'empieza aquí'],
+    ['Más que maquillaje,', 'actitud'],
+    ['Cuídate con', 'estilo'],
+  ]
+  const [phraseIdx, setPhraseIdx] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => setPhraseIdx((i) => (i + 1) % PHRASES.length), 4500)
+    return () => clearInterval(t)
+  }, [])
 
   const shown = products.filter((p) => p.active)
   const catOf = (p) => cats.find((c) => c.id === p.category_id)
@@ -407,8 +496,11 @@ export default function Shop({ onAdmin }) {
       <div className="banner glass theme-banner">
         <span className="orb">{themeMeta.emoji}</span>
         <span className="orb o2">✨</span>
-        <h2>Brilla con<br />{settings.store_name || 'COSMIX'}</h2>
-        <p>Belleza, accesorios, mochilas y peluches con estilo.</p>
+        <h2 key={phraseIdx} style={{ minHeight: 68 }}>
+          <span style={{ display: 'block', transition: 'opacity .4s' }}>{PHRASES[phraseIdx][0]}</span>
+          <span style={{ display: 'block' }}>{PHRASES[phraseIdx][1]}</span>
+        </h2>
+        <p>{settings.store_name || 'COSMIX'} · Belleza, accesorios y más con estilo.</p>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
           <button className="cta press" onClick={() => { setFlt('o'); sfx.tap() }}>Ver ofertas</button>
           <button className="cta press" style={{ background: 'rgba(255,255,255,.25)', color: '#fff' }} onClick={() => { setShowAll(true); sfx.whoosh() }}>Ver todo el catálogo</button>
@@ -443,7 +535,11 @@ export default function Shop({ onAdmin }) {
           <button className="ib glass press" aria-label="Carrito" onClick={() => setCartOpen(true)}><ShoppingBag size={18} />{count > 0 && <motion.span key={count} className="badge" initial={{ scale: 1.8 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 500, damping: 12 }}>{count}</motion.span>}</button>
         </div>
         {timed.length > 0 ? (
-          <button className="ann press" onClick={() => { setFlt('o'); setCat(null); setView('home'); setShowAll(false) }}><b>🔥 Ofertas por tiempo limitado</b><span><Countdown to={ends} /></span></button>
+          <button className="ann flash-banner press" onClick={() => { setFlt('o'); setCat(null); setView('home'); setShowAll(false); sfx.tap() }}>
+            <span className="flash-left">⚡ OFERTA RELÁMPAGO</span>
+            <span className="flash-mid">{timed.length} producto{timed.length > 1 ? 's' : ''} en oferta</span>
+            <span className="flash-cd"><Countdown to={ends} /></span>
+          </button>
         ) : settings.promo_message ? <div className="ann"><b>{settings.promo_message}</b></div> : null}
       </header>
       <AnimatePresence mode="wait"><motion.main key={loading ? 'l' : view + (searching ? 's' : '') + (showAll ? 'a' : '')} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>{body}</motion.main></AnimatePresence>
@@ -462,6 +558,7 @@ export default function Shop({ onAdmin }) {
             if (n) { resumeMusicIfNeeded(); sfx.chime() }
           }}>{mus ? '🎵 Música' : '🔇 Música'}</button>
           <button className="chip glass press" onClick={doShare}>📤 Compartir catálogo</button>
+          <button className="chip glass press" onClick={() => { setDark(!dark); sfx.tap() }}>{dark ? '☀️ Claro' : '🌙 Oscuro'}</button>
         </div>
       </footer>
       <nav className="bn glass">

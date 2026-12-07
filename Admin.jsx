@@ -377,6 +377,31 @@ function Cfg() {
         ))}
       </div>
 
+      <h3 style={{ marginTop: 20 }}>📲 Código QR de pago</h3>
+      <div className="note">Sube la imagen de tu QR (Yape, QR bancario, etc.). Se mostrará cuando el cliente elija “Pago por QR”.</div>
+      {f.qr_image && (
+        <div className="qr-preview glass" style={{ marginBottom: 10 }}>
+          <img src={f.qr_image} alt="QR" style={{ maxWidth: 180, borderRadius: 12, display: 'block', margin: '0 auto' }} />
+          <button className="btn g sm press" style={{ marginTop: 8 }} onClick={() => set('qr_image', '')}>Quitar QR</button>
+        </div>
+      )}
+      <label className="chip glass press" style={{ padding: '14px 18px', display: 'inline-block' }}>
+        {qrBusy ? 'Subiendo…' : '📷 Subir imagen QR'}
+        <input type="file" accept="image/*" hidden onChange={async (e) => {
+          const file = e.target.files?.[0]
+          if (!file) return
+          setQrBusy(true)
+          const blob = (await shrink(file)) || file
+          const path = 'qr/' + Date.now() + '.jpg'
+          const { error } = await supabase.storage.from('product-images').upload(path, blob, { contentType: blob.type || 'image/jpeg', upsert: true })
+          setQrBusy(false)
+          if (error) { toast('Error al subir: ' + error.message); return }
+          const url = supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl
+          set('qr_image', url)
+          toast('QR subido ✅')
+        }} />
+      </label>
+
       <button className="btn p press" style={{ marginTop: 16 }} onClick={save}>Guardar configuración</button>
     </>
   )
