@@ -1,25 +1,36 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Crown, Search, Heart, ShoppingBag, Home, LayoutGrid, User, Plus, Minus, Trash2 } from 'lucide-react'
+import { Crown, Search, Heart, ShoppingBag, Home, LayoutGrid, Package, Plus, Minus, Trash2 } from 'lucide-react'
 import { supabase } from './supabase.js'
 import { useStore, priceOf, oldOf, discOf, saleOn, bs } from './Store.jsx'
 import { Art, Sheet, Countdown } from './ui.jsx'
+import { sfx, buzz, soundOn, setSound } from './sound.js'
 
-function Card({ p, cat, onOpen }) {
+function Confetti() {
+  const bits = Array.from({ length: 26 }, (_, i) => ({ i, x: (Math.random() - 0.5) * 360, y: -(120 + Math.random() * 220), r: Math.random() * 720 - 360, c: ['#ff8fbf', '#b79cff', '#ff5fa2', '#ffd1e6', '#ffe08a'][i % 5], d: Math.random() * 0.2 }))
+  return (
+    <div style={{ position: 'absolute', left: '50%', top: 150, pointerEvents: 'none' }}>
+      {bits.map((b) => <motion.span key={b.i} style={{ position: 'absolute', width: 9, height: 14, borderRadius: 3, background: b.c }} initial={{ x: 0, y: 0, opacity: 1, rotate: 0 }} animate={{ x: b.x, y: [0, b.y, b.y + 320], opacity: [1, 1, 0], rotate: b.r }} transition={{ duration: 1.6, delay: b.d, ease: 'easeOut' }} />)}
+    </div>
+  )
+}
+
+function Card({ p, cat, onOpen, i = 0 }) {
   const { favs, toggleFav, add } = useStore()
   const d = discOf(p), out = p.stock <= 0
   return (
-    <motion.div className="card glass" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
+    <motion.div className="card glass" initial={{ opacity: 0, y: 14 }} whileTap={{ scale: 0.97 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: Math.min(i, 8) * 0.05 }}>
       <div className="artw" onClick={() => onOpen(p.id)}>
         <Art p={p} cat={cat} />
         <div className="tags">
           {out && <b className="tag s">AGOTADO</b>}
+          {!out && p.stock <= 3 && <b className="tag s">¡ÚLTIMAS!</b>}
           {p.is_new && <b className="tag">NUEVO</b>}
           {d > 0 && <b className="tag o">-{d}%</b>}
           {p.featured && <b className="tag">DESTACADO</b>}
         </div>
       </div>
-      <button className="fav glass press" aria-label="Favorito" onClick={() => toggleFav(p.id)}>{favs.includes(p.id) ? '♥' : '♡'}</button>
+      <button className="fav glass press" aria-label="Favorito" onClick={() => toggleFav(p.id)}><motion.span key={String(favs.includes(p.id))} initial={{ scale: 0.3 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 500, damping: 14 }} style={{ display: 'inline-block' }}>{favs.includes(p.id) ? '♥' : '♡'}</motion.span></button>
       <div className="nm" onClick={() => onOpen(p.id)}>{p.name}</div>
       <div className="pr">
         <span><b>{bs(priceOf(p))}</b>{oldOf(p) > 0 && <s>{bs(oldOf(p))}</s>}</span>
@@ -106,19 +117,22 @@ function CartSheet({ onClose }) {
       p_items: items.map((x) => ({ product_id: x.p.id, qty: x.q, variant: x.v })),
     })
     setBusy(false)
-    if (error) { setErr({ top: error.message }); return }
+    if (error) { sfx.error(); setErr({ top: error.message }); return }
     const lines = items.map((x) => `• ${x.q} × ${x.p.name}${x.v ? ' (' + x.v + ')' : ''} — ${bs(priceOf(x.p) * x.q)}`)
-    const text = `Hola, quiero hacer un pedido en ${settings.store_name || 'COSMIX'}:\n\n*Cliente:* ${f.name}\n*Contacto:* ${f.phone}\n*Entrega:* ${f.address}\n*Pago:* ${f.pay === 'qr' ? 'QR' : 'Efectivo'}\n\n*Productos:*\n${lines.join('\n')}\n\n*Total: ${bs(data?.total ?? total)}*\n\n` +
+    const text = `Hola, quiero hacer un pedido en ${settings.store_name || 'COSMIX'}:\n\n*Pedido:* ${data?.code || ''}\n*Cliente:* ${f.name}\n*Contacto:* ${f.phone}\n*Entrega:* ${f.address}\n*Pago:* ${f.pay === 'qr' ? 'QR' : 'Efectivo'}\n\n*Productos:*\n${lines.join('\n')}\n\n*Total: ${bs(data?.total ?? total)}*\n\n` +
       (f.pay === 'qr' ? 'Pagaré por QR. Envíame el código QR para pagar, por favor. 🙏' : 'Pagaré en efectivo al recibir mi pedido. 🙏')
-    setDone('https://wa.me/' + wa + '?text=' + encodeURIComponent(text))
+    setDone({ url: 'https://wa.me/' + wa + '?text=' + encodeURIComponent(text), code: data?.code })
+    try { localStorage.setItem('cx_track', JSON.stringify({ code: data?.code, phone: f.phone })) } catch { /* sin almacenamiento */ }
     clearCart()
+    sfx.buy(); buzz([30, 40, 60])
     toast('Pedido registrado ✅')
   }
 
   if (done) return (
     <Sheet onClose={onClose}>
-      <div className="empty"><div style={{ fontSize: 46 }}>✅</div><b style={{ color: 'var(--ink)' }}>¡Pedido registrado!</b><br />Toca el botón para enviarlo por WhatsApp.</div>
-      <a className="btn w press" href={done} target="_blank" rel="noreferrer">Abrir WhatsApp</a>
+      <Confetti /><div className="empty"><motion.div style={{ fontSize: 56 }} initial={{ scale: 0 }} animate={{ scale: [0, 1.3, 1] }} transition={{ duration: 0.6 }}>✅</motion.div><b style={{ color: 'var(--ink)' }}>¡Pedido registrado!</b><br />Toca el botón para enviarlo por WhatsApp.</div>
+      {done.code && <><div className="code glass">{done.code}</div><div className="note">Guarda este código. En “Mi pedido” verás cómo va tu pedido.</div></>}
+      <a className="btn w press" href={done.url} target="_blank" rel="noreferrer">Abrir WhatsApp</a>
     </Sheet>
   )
   if (!items.length) return (
@@ -178,6 +192,62 @@ function CartSheet({ onClose }) {
   )
 }
 
+const STEPS = [['pendiente', 'Pedido recibido', '🕐'], ['confirmado', 'Confirmado', '✅'], ['preparado', 'Preparado', '📦'], ['en_camino', 'En camino', '🛵'], ['entregado', 'Entregado', '🎉']]
+
+function Track({ onClose }) {
+  const { settings } = useStore()
+  const saved = (() => { try { return JSON.parse(localStorage.getItem('cx_track')) || {} } catch { return {} } })()
+  const [code, setCode] = useState(saved.code || '')
+  const [phone, setPhone] = useState(saved.phone || '')
+  const [res, setRes] = useState(null)
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+  const look = async () => {
+    if (code.trim().length < 4 || phone.replace(/\D/g, '').length < 7) { setMsg('Escribe tu código y el número de contacto que usaste.'); return }
+    setBusy(true); setMsg(''); setRes(null)
+    const { data, error } = await supabase.rpc('track_order', { p_code: code.trim().toUpperCase(), p_phone: phone })
+    setBusy(false)
+    if (error) { setMsg(error.message); return }
+    if (!data) { setMsg('No encontramos ese pedido. Revisa el código y el número con que compraste.'); return }
+    setRes(data)
+    try { localStorage.setItem('cx_track', JSON.stringify({ code: code.trim().toUpperCase(), phone })) } catch { /* sin almacenamiento */ }
+  }
+  useEffect(() => { if (saved.code && saved.phone) look() }, []) // eslint-disable-line
+  useEffect(() => {
+    if (!res) return
+    const i = setInterval(async () => {
+      const { data } = await supabase.rpc('track_order', { p_code: res.code, p_phone: phone })
+      if (data) setRes(data)
+    }, 15000)
+    return () => clearInterval(i)
+  }, [res?.code]) // eslint-disable-line
+  const idx = res ? STEPS.findIndex((x) => x[0] === res.status) : -1
+  return (
+    <Sheet onClose={onClose}>
+      <h2 style={{ fontFamily: 'Fraunces,Georgia,serif', margin: '4px 0 8px' }}>Mi pedido</h2>
+      <label className="fld">Código del pedido<input value={code} onChange={(e) => setCode(e.target.value)} placeholder="CX-XXXXXX" autoCapitalize="characters" /></label>
+      <label className="fld">Número de contacto<input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
+      {msg && <div className="er">{msg}</div>}
+      <button className="btn p press" disabled={busy} onClick={look}>{busy ? 'Buscando…' : 'Ver estado de mi pedido'}</button>
+      {res && (
+        <>
+          <div className="code glass">{res.code}</div>
+          {res.status === 'cancelado' ? (
+            <div className="empty"><div style={{ fontSize: 40 }}>❌</div><b style={{ color: 'var(--ink)' }}>Pedido cancelado</b><br />Escríbenos por WhatsApp si tienes dudas.</div>
+          ) : (
+            <div className="tl">
+              {STEPS.map((x, i) => <div key={x[0]} className={(i <= idx ? 'on' : '') + (i === idx ? ' cur' : '')}><i>{x[2]}</i><b>{x[1]}</b></div>)}
+            </div>
+          )}
+          <div className="tot b"><span>Total</span><span>{bs(res.total)}</span></div>
+          {(res.items || []).map((x, i) => <div className="tot" key={i}><span>{x.qty} × {x.name}{x.variant ? ' (' + x.variant + ')' : ''}</span></div>)}
+        </>
+      )}
+      {(settings.contact || settings.delivery_info) && <div className="note">{settings.contact && '📞 ' + settings.contact}{settings.delivery_info && ' · 🚚 ' + settings.delivery_info}</div>}
+    </Sheet>
+  )
+}
+
 export default function Shop({ onAdmin }) {
   const { products, cats, settings, loading, error, favs, count } = useStore()
   const [view, setView] = useState('home')
@@ -188,6 +258,7 @@ export default function Shop({ onAdmin }) {
   const [openId, setOpenId] = useState(null)
   const [cartOpen, setCartOpen] = useState(false)
   const [acc, setAcc] = useState(false)
+  const [snd, setSnd] = useState(soundOn())
 
   const shown = products.filter((p) => p.active)
   const catOf = (p) => cats.find((c) => c.id === p.category_id)
@@ -207,11 +278,11 @@ export default function Shop({ onAdmin }) {
   if (sort === 'hi') results = [...results].sort((a, b) => priceOf(b) - priceOf(a))
   if (sort === 'new') results = [...results].sort((a, b) => Number(b.is_new) - Number(a.is_new))
 
-  const grid = (l) => <div className="grid">{l.map((p) => <Card key={p.id} p={p} cat={catOf(p)} onOpen={setOpenId} />)}</div>
+  const grid = (l) => <div className="grid">{l.map((p, i) => <Card key={p.id} i={i} p={p} cat={catOf(p)} onOpen={setOpenId} />)}</div>
   const section = (title, l) => l.length > 0 && (
     <>
       <h3>{title}</h3>
-      <div className="row">{l.map((p) => <Card key={p.id} p={p} cat={catOf(p)} onOpen={setOpenId} />)}</div>
+      <div className="row">{l.map((p, i) => <Card key={p.id} i={i} p={p} cat={catOf(p)} onOpen={setOpenId} />)}</div>
     </>
   )
   const reset = (v) => { setView(v); setCat(null); setFlt('all'); setQ(''); window.scrollTo({ top: 0, behavior: 'smooth' }) }
@@ -222,7 +293,7 @@ export default function Shop({ onAdmin }) {
   const so = settings.socials || {}
 
   let body
-  if (loading) body = <div className="empty">Cargando tienda…</div>
+  if (loading) body = <div className="grid">{Array.from({ length: 6 }, (_, i) => <div key={i} className="card glass skel" />)}</div>
   else if (error) body = <div className="empty er">No se pudo cargar la tienda: {error}</div>
   else if (view === 'cats') body = (<><h3>Categorías</h3><div className="cats">{tiles.map((x) => <button key={x.id} className="cat glass press" onClick={() => pickTile(x)}><i>{x.e}</i>{x.n}</button>)}</div></>)
   else if (view === 'favs') { const l = shown.filter((p) => favs.includes(p.id)); body = (<><h3>Mis favoritos<small>{l.length}</small></h3>{l.length ? grid(l) : <div className="empty"><div style={{ fontSize: 46 }}>💗</div>Aún no tienes favoritos.<br />Toca el corazón de un producto para guardarlo.</div>}</>) }
@@ -243,7 +314,8 @@ export default function Shop({ onAdmin }) {
   )
   else body = (
     <>
-      <div className="banner glass"><h2>Brilla con<br />{settings.store_name || 'COSMIX'}</h2><p>Belleza, accesorios, mochilas y peluches con estilo.</p><button className="cta press" onClick={() => setFlt('o')}>Ver ofertas</button></div>
+      <div className="banner glass"><span className="orb">🌸</span><span className="orb o2">✨</span><h2>Brilla con<br />{settings.store_name || 'COSMIX'}</h2><p>Belleza, accesorios, mochilas y peluches con estilo.</p><button className="cta press" onClick={() => setFlt('o')}>Ver ofertas</button></div>
+      <div className="trust">{[['🚀', 'Envíos rápidos', settings.delivery_info || 'Coordina tu entrega'], ['🛡️', 'Compra segura', 'Revisamos tu stock'], ['💬', 'Atención', 'Por WhatsApp']].map(([e, t, d]) => <div key={t} className="glass"><span>{e}</span><b>{t}</b><small>{d}</small></div>)}</div>
       <h3>Categorías</h3>
       <div className="chips">{tiles.map((x) => <button key={x.id} className="chip glass press" onClick={() => pickTile(x)}>{x.e} {x.n}</button>)}</div>
       {section('Destacados', shown.filter((p) => p.featured))}
@@ -262,38 +334,32 @@ export default function Shop({ onAdmin }) {
           <div className="logo"><button className="gem press" aria-label="Administración" onClick={onAdmin}><Crown size={16} /></button>COSMIX</div>
           <label className="srch"><Search size={16} /><input type="search" placeholder="Buscar productos" value={q} onChange={(e) => { setQ(e.target.value); setView('home') }} /></label>
           <button className="ib glass press" aria-label="Favoritos" onClick={() => setView('favs')}><Heart size={18} />{favs.length > 0 && <span className="badge">{favs.length}</span>}</button>
-          <button className="ib glass press" aria-label="Carrito" onClick={() => setCartOpen(true)}><ShoppingBag size={18} />{count > 0 && <span className="badge">{count}</span>}</button>
+          <button className="ib glass press" aria-label="Carrito" onClick={() => setCartOpen(true)}><ShoppingBag size={18} />{count > 0 && <motion.span key={count} className="badge" initial={{ scale: 1.8 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 500, damping: 12 }}>{count}</motion.span>}</button>
         </div>
         {timed.length > 0 ? (
           <button className="ann press" onClick={() => { setFlt('o'); setCat(null); setView('home') }}><b>🔥 Ofertas por tiempo limitado</b><span><Countdown to={ends} /></span></button>
         ) : settings.promo_message ? <div className="ann"><b>{settings.promo_message}</b></div> : null}
       </header>
-      <main>{body}</main>
+      <AnimatePresence mode="wait"><motion.main key={loading ? 'l' : view + (searching ? 's' : '')} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>{body}</motion.main></AnimatePresence>
       <footer className="glass">
         <b>{settings.store_name || 'COSMIX'}</b>
         {settings.contact && <span>📞 {settings.contact}</span>}
         {settings.delivery_info && <span>🚚 {settings.delivery_info}</span>}
         {so.instagram && <span>Instagram: {so.instagram}</span>}{so.facebook && <span>Facebook: {so.facebook}</span>}{so.tiktok && <span>TikTok: {so.tiktok}</span>}
         <span>Pedidos por WhatsApp · Pago por QR o efectivo</span>
+        <button className="chip glass press" style={{ justifySelf: 'start' }} onClick={() => { setSnd(!snd); setSound(!snd); if (!snd) sfx.fav() }}>{snd ? '🔊 Sonidos activados' : '🔇 Sonidos desactivados'}</button>
       </footer>
       <nav className="bn glass">
         <button className={view === 'home' ? 'on' : ''} onClick={() => reset('home')}><Home size={20} />Inicio</button>
         <button className={view === 'cats' ? 'on' : ''} onClick={() => setView('cats')}><LayoutGrid size={20} />Categorías</button>
         <button className={view === 'favs' ? 'on' : ''} onClick={() => setView('favs')}><Heart size={20} />Favoritos</button>
         <button onClick={() => setCartOpen(true)}><ShoppingBag size={20} />Carrito</button>
-        <button onClick={() => setAcc(true)}><User size={20} />Cuenta</button>
+        <button onClick={() => setAcc(true)}><Package size={20} />Mi pedido</button>
       </nav>
       <AnimatePresence>
         {openP && <ProductSheet key={openP.id} p={openP} cat={catOf(openP)} onClose={() => setOpenId(null)} goCart={() => setCartOpen(true)} />}
         {cartOpen && <CartSheet key="cart" onClose={() => setCartOpen(false)} />}
-        {acc && (
-          <Sheet key="acc" onClose={() => setAcc(false)}>
-            <h2 style={{ fontFamily: 'Fraunces,Georgia,serif', margin: '4px 0 12px' }}>Mi cuenta</h2>
-            <p style={{ color: 'var(--mut)', fontSize: 14 }}>{settings.contact ? '📞 ' + settings.contact : 'Contáctanos por WhatsApp para cualquier consulta.'}</p>
-            {settings.delivery_info && <p style={{ color: 'var(--mut)', fontSize: 14 }}>🚚 {settings.delivery_info}</p>}
-            <button className="btn p press" onClick={() => { setAcc(false); setCartOpen(true) }}>Ver mi carrito</button>
-          </Sheet>
-        )}
+        {acc && <Track key="acc" onClose={() => setAcc(false)} />}
       </AnimatePresence>
     </div>
   )

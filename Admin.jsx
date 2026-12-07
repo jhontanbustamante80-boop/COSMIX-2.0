@@ -6,7 +6,7 @@ import { useStore, priceOf, saleOn, bs } from './Store.jsx'
 import { Art, Countdown } from './ui.jsx'
 
 const ENV_EMAIL = import.meta.env.VITE_ADMIN_EMAIL
-const ST = ['pendiente', 'confirmado', 'preparado', 'entregado', 'cancelado']
+const ST = ['pendiente', 'confirmado', 'preparado', 'en_camino', 'entregado', 'cancelado']
 const TABS = [['panel', '📊 Panel'], ['prod', '📦 Productos'], ['cat', '🗂️ Categorías'], ['ped', '🧾 Pedidos'], ['desc', '⏱️ Descuentos'], ['cfg', '⚙️ Ajustes']]
 
 const isAdmin = async (id) => {
@@ -64,9 +64,12 @@ function Login({ onOk, onExit }) {
 function Panel({ orders }) {
   const { products } = useStore()
   const cnt = (s) => orders.filter((o) => o.status === s).length
+  const sold = orders.filter((o) => o.status !== 'cancelado')
+  const sum = (l) => l.reduce((x, o) => x + Number(o.total || 0), 0)
+  const today = sold.filter((o) => new Date(o.created_at).toDateString() === new Date().toDateString())
   const stats = [
     ['Productos', products.length], ['Disponibles', products.filter((p) => p.active && p.stock > 0).length], ['Agotados', products.filter((p) => p.stock <= 0).length],
-    ['Pocas existencias', products.filter((p) => p.stock > 0 && p.stock <= 5).length], ['Pedidos', orders.length], ['Pendientes', cnt('pendiente')], ['Completados', cnt('entregado')],
+    ['Pocas existencias', products.filter((p) => p.stock > 0 && p.stock <= 5).length], ['Pedidos', orders.length], ['Pendientes', cnt('pendiente')], ['Completados', cnt('entregado')], ['Ventas totales', bs(sum(sold))], ['Ventas de hoy', bs(sum(today))],
   ]
   const max = Math.max(1, ...ST.map(cnt))
   return (
@@ -74,7 +77,7 @@ function Panel({ orders }) {
       <div className="cats">{stats.map(([l, v]) => <div key={l} className="stat glass"><b>{v}</b>{l}</div>)}</div>
       <h3>Pedidos por estado</h3>
       <div className="glass" style={{ borderRadius: 22, padding: 16, display: 'grid', gap: 10 }}>
-        {ST.map((s) => <div key={s} style={{ fontSize: 12 }}>{s} · {cnt(s)}<div className="bar2" style={{ width: (cnt(s) / max) * 100 + '%' }} /></div>)}
+        {ST.map((s) => <div key={s} style={{ fontSize: 12 }}>{s.replace('_', ' ')} · {cnt(s)}<div className="bar2" style={{ width: (cnt(s) / max) * 100 + '%' }} /></div>)}
       </div>
       <h3>Pocas existencias</h3>
       {products.filter((p) => p.stock > 0 && p.stock <= 5).map((p) => <div key={p.id} className="ln glass"><div className="mid"><b>{p.name}</b>Quedan {p.stock}</div></div>)}
@@ -91,12 +94,12 @@ function Prods() {
   const blank = { name: '', description: '', category_id: cats[0]?.id || '', price: '', old_price: '', stock: '', is_new: true, featured: false, active: true, images: [], vt: '' }
   const set = (k, v) => setEd({ ...ed, [k]: v })
   const up = async (files) => {
-    setBusy(true); const urls = []
+    setBusy(true); setMsg(''); const urls = []
     for (const f of [...files].slice(0, 6 - ed.images.length)) {
-      const blob = await shrink(f); if (!blob) continue
-      const path = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + Math.random()) + '.jpg'
-      const { error } = await supabase.storage.from('product-images').upload(path, blob, { contentType: 'image/jpeg' })
-      if (error) { setMsg('No se pudo subir una foto: ' + error.message); continue }
+      const blob = (await shrink(f)) || f
+      const path = 'p/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.jpg'
+      const { error } = await supabase.storage.from('product-images').upload(path, blob, { contentType: blob.type || 'image/jpeg', upsert: true })
+      if (error) { setMsg('No se pudo subir la foto: ' + error.message); toast('Error al subir la foto'); continue }
       urls.push(supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl)
     }
     setEd((e) => ({ ...e, images: [...e.images, ...urls] })); setBusy(false)
@@ -125,6 +128,7 @@ function Prods() {
         {ed.images.map((m, i) => <div className="thumb" key={m}><img src={m} alt="" /><button aria-label="Quitar foto" onClick={() => set('images', ed.images.filter((_, j) => j !== i))}>✕</button></div>)}
         <label className="chip glass press" style={{ padding: '24px 18px' }}>{busy ? 'Subiendo…' : '📷 Fotos'}<input type="file" accept="image/*" multiple hidden onChange={(e) => up(e.target.files)} /></label>
       </div>
+      {msg && <div className="er">{msg}</div>}
       <label className="fld">Nombre<input value={ed.name} onChange={(e) => set('name', e.target.value)} /></label>
       <label className="fld">Descripción<textarea rows={3} value={ed.description} onChange={(e) => set('description', e.target.value)} /></label>
       <label className="fld">Categoría<select value={ed.category_id} onChange={(e) => set('category_id', e.target.value)}>{cats.map((c) => <option key={c.id} value={c.id}>{c.emoji} {c.name}</option>)}</select></label>
@@ -205,23 +209,32 @@ function Cats() {
 
 function Orders({ orders, reload }) {
   const { toast } = useStore()
+  const [flt, setFlt] = useState('todos')
+  const [q, setQ] = useState('')
+  const t = q.trim().toLowerCase()
+  const list = orders.filter((o) => (flt === 'todos' || o.status === flt) && (!t || (o.customer_name + ' ' + o.phone + ' ' + (o.code || '')).toLowerCase().includes(t)))
   const setSt = async (o, status) => {
     const { error } = await supabase.from('orders').update({ status }).eq('id', o.id)
-    if (error) toast(error.message); else { toast('Pedido ' + status); reload() }
+    if (error) toast(error.message); else { toast('Pedido ' + status.replace('_', ' ')); reload() }
   }
   return (
     <>
+      <label className="fld">Buscar pedido<input placeholder="Nombre, teléfono o código" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+      <div className="chips">
+        {['todos', ...ST].map((s) => <button key={s} className={'chip glass press' + (flt === s ? ' on' : '')} onClick={() => setFlt(s)}>{s.replace('_', ' ')} · {s === 'todos' ? orders.length : orders.filter((o) => o.status === s).length}</button>)}
+      </div>
       <button className="btn g press" onClick={reload}>↻ Actualizar pedidos</button>
-      {orders.map((o) => (
+      <div className="note">Al cancelar un pedido, el stock vuelve solo al inventario.</div>
+      {list.map((o) => (
         <div key={o.id} className="glass" style={{ borderRadius: 22, padding: 14, margin: '10px 0', fontSize: 13 }}>
-          <b>{o.customer_name}</b> · {bs(o.total)} · {o.payment_method === 'qr' ? 'QR' : 'Efectivo'}<br />
+          <b>{o.code}</b> · <b>{o.customer_name}</b> · {bs(o.total)} · {o.payment_method === 'qr' ? 'QR' : 'Efectivo'}<br />
           📞 {o.phone}<br />📍 {o.address}<br />
           <span style={{ color: 'var(--mut)' }}>{new Date(o.created_at).toLocaleString()}</span>
           <div style={{ margin: '6px 0' }}>{(o.order_items || []).map((i) => <div key={i.id}>• {i.quantity} × {i.product_name}{i.variant ? ' (' + i.variant + ')' : ''} — {bs(i.unit_price * i.quantity)}</div>)}</div>
-          <div className="chips">{ST.map((s) => <button key={s} className={'chip glass press' + (o.status === s ? ' on' : '')} onClick={() => o.status !== s && setSt(o, s)}>{s}</button>)}</div>
+          <div className="chips">{ST.map((s) => <button key={s} className={'chip glass press' + (o.status === s ? ' on' : '')} onClick={() => o.status !== s && setSt(o, s)}>{s.replace('_', ' ')}</button>)}</div>
         </div>
       ))}
-      {!orders.length && <div className="empty">Todavía no hay pedidos.</div>}
+      {!list.length && <div className="empty">No hay pedidos con ese filtro.</div>}
     </>
   )
 }
@@ -286,7 +299,7 @@ function Cfg() {
 }
 
 export default function Admin({ onExit }) {
-  const { load } = useStore()
+  const { load, toast } = useStore()
   const [ok, setOk] = useState(null)
   const [tab, setTab] = useState('panel')
   const [orders, setOrders] = useState([])
@@ -301,6 +314,11 @@ export default function Admin({ onExit }) {
     })
   }, [])
   useEffect(() => { if (ok) { load(); loadOrders() } }, [ok]) // eslint-disable-line
+  useEffect(() => {
+    if (!ok) return
+    const ch = supabase.channel('adm-orders').on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, (p) => { loadOrders(); if (p.eventType === 'INSERT') toast('🛍 Llegó un pedido nuevo') }).subscribe()
+    return () => { supabase.removeChannel(ch) }
+  }, [ok]) // eslint-disable-line
   const out = async () => { await supabase.auth.signOut(); setOk(false) }
   if (ok === null) return <div className="ctr"><div className="glass">Cargando…</div></div>
   if (!ok) return <Login onOk={() => setOk(true)} onExit={onExit} />

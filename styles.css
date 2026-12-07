@@ -77,3 +77,17 @@ nav.bn button.on{background:var(--glass2);color:#c2257a}
 .stat{border-radius:22px;padding:16px 8px;text-align:center;font-size:12px}.stat b{display:block;font-size:28px}
 .bar2{height:10px;border-radius:5px;background:linear-gradient(90deg,var(--pink),var(--lav));min-width:4px}
 .thumb{position:relative;flex:none}.thumb img{width:72px;height:72px;object-fit:cover;border-radius:16px;display:block}.thumb button{position:absolute;top:-4px;right:-4px;width:22px;height:22px;border-radius:11px;background:#e0245e;color:#fff;font-size:12px}
+
+.tl{display:grid;margin:14px 0}.tl div{display:flex;align-items:center;gap:12px;padding:8px 4px;opacity:.4}.tl div.on{opacity:1}
+.tl i{font-style:normal;width:38px;height:38px;border-radius:14px;display:grid;place-items:center;background:var(--glass2);border:1px solid var(--line);font-size:18px}
+.tl div.cur i{background:linear-gradient(135deg,var(--pink),var(--lav));box-shadow:0 6px 16px rgba(255,95,162,.35)}.tl b{font-size:14px}
+.code{font-family:ui-monospace,monospace;font-size:26px;font-weight:700;letter-spacing:2px;text-align:center;padding:12px;border-radius:18px;margin:10px 0}
+
+.banner>:not(.orb){position:relative;z-index:1}
+.orb{position:absolute;right:-10px;top:-6px;font-size:96px;animation:fl 5s ease-in-out infinite;pointer-events:none;opacity:.9}.orb.o2{right:80px;top:90px;font-size:38px;animation-delay:-2s}
+@keyframes fl{50%{transform:translateY(-14px) rotate(8deg)}}
+.trust{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.trust div{border-radius:18px;padding:10px 6px;text-align:center;font-size:11px;display:grid;gap:2px;min-width:0}.trust span{font-size:22px}.trust small{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.skel{aspect-ratio:.8;background:linear-gradient(100deg,var(--glass) 30%,var(--glass2) 50%,var(--glass) 70%);background-size:200% 100%;animation:sh 1.3s linear infinite}@keyframes sh{to{background-position:-200% 0}}
+.cta{position:relative;overflow:hidden}.cta::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.8) 50%,transparent 70%);transform:translateX(-120%);animation:sw 3s infinite}@keyframes sw{60%,100%{transform:translateX(120%)}}
+.ann{animation:pulse 2.4s ease-in-out infinite}@keyframes pulse{50%{box-shadow:0 0 0 6px rgba(255,95,162,.18)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
