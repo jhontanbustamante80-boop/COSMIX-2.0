@@ -91,3 +91,51 @@ nav.bn button.on{background:var(--glass2);color:#c2257a}
 .cta{position:relative;overflow:hidden}.cta::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.8) 50%,transparent 70%);transform:translateX(-120%);animation:sw 3s infinite}@keyframes sw{60%,100%{transform:translateX(120%)}}
 .ann{animation:pulse 2.4s ease-in-out infinite}@keyframes pulse{50%{box-shadow:0 0 0 6px rgba(255,95,162,.18)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ===== Temas de temporada ===== */
+body[data-theme="navidad"]{--bg1:#e8f5e9;--bg2:#c8e6c9;--bg3:#fff8e1;--pink:#e53935;--pink2:#c62828;--lav:#43a047}
+body[data-theme="navidad"] .banner{background:linear-gradient(120deg,rgba(229,57,53,.85),rgba(67,160,71,.75))}
+body[data-theme="sanvalentin"]{--bg1:#fce4ec;--bg2:#f8bbd9;--bg3:#fff0f5;--pink:#e91e63;--pink2:#c2185b;--lav:#f48fb1}
+body[data-theme="sanvalentin"] .banner{background:linear-gradient(120deg,rgba(233,30,99,.85),rgba(244,143,177,.75))}
+body[data-theme="madres"]{--bg1:#f3e5f5;--bg2:#e1bee7;--bg3:#fff3e0;--pink:#ab47bc;--pink2:#8e24aa;--lav:#ffb74d}
+body[data-theme="madres"] .banner{background:linear-gradient(120deg,rgba(171,71,188,.8),rgba(255,183,77,.7))}
+body[data-theme="halloween"]{--bg1:#2d1b4e;--bg2:#1a0f2e;--bg3:#3d1f1f;--ink:#ffe0b2;--mut:#ce93d8;--pink:#ff6d00;--pink2:#e65100;--lav:#7b1fa2;--glass:rgba(255,255,255,.08);--glass2:rgba(255,255,255,.14);--line:rgba(255,255,255,.18)}
+body[data-theme="halloween"] .banner{background:linear-gradient(120deg,rgba(255,109,0,.85),rgba(123,31,162,.75))}
+body[data-theme="pascua"]{--bg1:#e8f5e9;--bg2:#c8e6c9;--bg3:#fce4ec;--pink:#66bb6a;--pink2:#43a047;--lav:#f48fb1}
+body[data-theme="pascua"] .banner{background:linear-gradient(120deg,rgba(102,187,106,.8),rgba(244,143,177,.7))}
+
+/* Particles */
+.particles{position:fixed;inset:0;pointer-events:none;z-index:5;overflow:hidden}
+.particle{position:absolute;top:-40px;animation:fall linear infinite;opacity:.85;user-select:none}
+@keyframes fall{
+  0%{transform:translateY(-20px) rotate(0deg);opacity:0}
+  10%{opacity:.9}
+  90%{opacity:.7}
+  100%{transform:translateY(110vh) rotate(360deg);opacity:0}
+}
+.particle.hearts{animation-name:floatHeart}
+@keyframes floatHeart{
+  0%{transform:translateY(110vh) scale(.6);opacity:0}
+  15%{opacity:.9}
+  100%{transform:translateY(-40px) scale(1.1);opacity:0}
+}
+.particle.petals{animation-name:fall;filter:hue-rotate(20deg)}
+.particle.bats{animation-name:floatBat}
+@keyframes floatBat{
+  0%{transform:translateY(20vh) translateX(0) scale(.8);opacity:0}
+  20%{opacity:.85}
+  50%{transform:translateY(50vh) translateX(40px) scale(1)}
+  100%{transform:translateY(110vh) translateX(-20px);opacity:0}
+}
+.particle.eggs{animation-name:fall}
+
+/* Welcome screen */
+.welcome{position:fixed;inset:0;z-index:50;background:rgba(40,20,50,.45);backdrop-filter:blur(8px);display:grid;place-items:center;padding:20px}
+.welcome-card{border-radius:28px;padding:28px 22px;max-width:380px;width:100%;text-align:center}
+.welcome-emoji{font-size:56px;margin-bottom:8px}
+.welcome-card h1{font-family:Fraunces,Georgia,serif;font-size:24px;margin:0 0 10px;line-height:1.2}
+.welcome-card p{font-size:14px;color:var(--mut);margin:0 0 16px;line-height:1.45}
+.welcome-tips{text-align:left;font-size:13px;padding:0 8px;margin:0 0 20px;color:var(--ink);list-style:none}
+.welcome-tips li{padding:6px 0}
+
+.theme-banner .cta{position:relative;z-index:1}

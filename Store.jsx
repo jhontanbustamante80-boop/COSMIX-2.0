@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react'
 import { supabase, configured } from './supabase.js'
+import { setMusicTheme } from './sound.js'
 
 const Ctx = createContext(null)
 export const useStore = () => useContext(Ctx)
@@ -18,6 +19,15 @@ export const fmt = (t) => {
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } }
 let toastTimer
 
+export const THEMES = [
+  { id: 'default', name: 'Normal', emoji: '🌸', particles: null },
+  { id: 'navidad', name: 'Navidad', emoji: '🎄', particles: 'snow' },
+  { id: 'sanvalentin', name: 'San Valentín', emoji: '💕', particles: 'hearts' },
+  { id: 'madres', name: 'Día de la Madre', emoji: '🌷', particles: 'petals' },
+  { id: 'halloween', name: 'Halloween', emoji: '🎃', particles: 'bats' },
+  { id: 'pascua', name: 'Pascua', emoji: '🐰', particles: 'eggs' },
+]
+
 export function StoreProvider({ children }) {
   const [products, setProducts] = useState([])
   const [cats, setCats] = useState([])
@@ -26,8 +36,12 @@ export function StoreProvider({ children }) {
   const [error, setError] = useState('')
   const [cart, setCart] = useState(() => read('cx_cart', {}))
   const [favs, setFavs] = useState(() => read('cx_favs', []))
+  const [orderHistory, setOrderHistory] = useState(() => read('cx_orders', []))
   const [toastMsg, setToastMsg] = useState('')
   const [, setTick] = useState(0)
+  const [welcomeDone, setWelcomeDone] = useState(() => {
+    try { return localStorage.getItem('cx_welcome') === '1' } catch { return false }
+  })
 
   const toast = useCallback((m) => {
     setToastMsg(m)
@@ -44,7 +58,17 @@ export function StoreProvider({ children }) {
     ])
     const err = p.error || c.error || s.error
     if (err) setError(err.message)
-    else { setError(''); setProducts(p.data || []); setCats(c.data || []); setSettings(s.data || {}) }
+    else {
+      setError('')
+      setProducts(p.data || [])
+      setCats(c.data || [])
+      const st = s.data || {}
+      setSettings(st)
+      // Apply theme to body
+      const theme = st.theme || 'default'
+      document.body.dataset.theme = theme
+      setMusicTheme(theme)
+    }
     setLoading(false)
   }, [])
 
@@ -62,8 +86,12 @@ export function StoreProvider({ children }) {
   }, [load])
 
   useEffect(() => {
-    try { localStorage.setItem('cx_cart', JSON.stringify(cart)); localStorage.setItem('cx_favs', JSON.stringify(favs)) } catch { /* sin almacenamiento */ }
-  }, [cart, favs])
+    try {
+      localStorage.setItem('cx_cart', JSON.stringify(cart))
+      localStorage.setItem('cx_favs', JSON.stringify(favs))
+      localStorage.setItem('cx_orders', JSON.stringify(orderHistory))
+    } catch { /* sin almacenamiento */ }
+  }, [cart, favs, orderHistory])
 
   const inCart = (id) => Object.keys(cart).reduce((a, k) => (k.split('|')[0] === id ? a + cart[k] : a), 0)
   const add = (p, q = 1, variant = '') => {
@@ -87,6 +115,18 @@ export function StoreProvider({ children }) {
     toast(favs.includes(id) ? 'Quitado de favoritos' : 'Guardado en favoritos 💗')
   }
 
+  const saveOrderLocal = (order) => {
+    setOrderHistory((h) => {
+      const next = [{ ...order, savedAt: Date.now() }, ...h.filter((o) => o.code !== order.code)].slice(0, 20)
+      return next
+    })
+  }
+
+  const dismissWelcome = () => {
+    setWelcomeDone(true)
+    try { localStorage.setItem('cx_welcome', '1') } catch {}
+  }
+
   const items = Object.keys(cart).map((k) => {
     const [id, ...v] = k.split('|')
     const p = products.find((x) => x.id === id)
@@ -96,7 +136,11 @@ export function StoreProvider({ children }) {
   const count = items.reduce((a, x) => a + x.q, 0)
 
   return (
-    <Ctx.Provider value={{ products, cats, settings, loading, error, load, toast, toastMsg, cart, items, total, count, favs, inCart, add, setQty, removeKey, clearCart, toggleFav }}>
+    <Ctx.Provider value={{
+      products, cats, settings, loading, error, load, toast, toastMsg,
+      cart, items, total, count, favs, inCart, add, setQty, removeKey, clearCart, toggleFav,
+      orderHistory, saveOrderLocal, welcomeDone, dismissWelcome,
+    }}>
       {children}
     </Ctx.Provider>
   )

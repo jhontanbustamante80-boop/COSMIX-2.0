@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Crown, LogOut, ArrowLeft } from 'lucide-react'
 import { supabase } from './supabase.js'
-import { useStore, priceOf, saleOn, bs } from './Store.jsx'
+import { useStore, priceOf, saleOn, bs, THEMES } from './Store.jsx'
 import { Art, Countdown } from './ui.jsx'
 
 const ENV_EMAIL = import.meta.env.VITE_ADMIN_EMAIL
@@ -62,7 +62,7 @@ function Login({ onOk, onExit }) {
 }
 
 function Panel({ orders }) {
-  const { products } = useStore()
+  const { products, load, toast } = useStore()
   const cnt = (s) => orders.filter((o) => o.status === s).length
   const sold = orders.filter((o) => o.status !== 'cancelado')
   const sum = (l) => l.reduce((x, o) => x + Number(o.total || 0), 0)
@@ -72,6 +72,29 @@ function Panel({ orders }) {
     ['Pocas existencias', products.filter((p) => p.stock > 0 && p.stock <= 5).length], ['Pedidos', orders.length], ['Pendientes', cnt('pendiente')], ['Completados', cnt('entregado')], ['Ventas totales', bs(sum(sold))], ['Ventas de hoy', bs(sum(today))],
   ]
   const max = Math.max(1, ...ST.map(cnt))
+
+  // Products without sales (sold_count === 0 or missing) — "sin ventas"
+  const noSales = products.filter((p) => !(p.sold_count > 0))
+  // Approximate "no sales in 30 days": products that appear in no recent order_items
+  // For simplicity we use sold_count === 0. Admin can still put them on sale.
+
+  const putOnSale = async (list) => {
+    if (!list.length) return toast('No hay productos para oferta')
+    const end = new Date(Date.now() + 48 * 36e5).toISOString()
+    const pct = 15
+    const r = await Promise.all(list.map((p) => {
+      const base = p.old_price || p.price
+      return supabase.from('products').update({
+        old_price: base,
+        price: Math.round(base * (1 - pct / 100) * 100) / 100,
+        sale_ends_at: end,
+      }).eq('id', p.id)
+    }))
+    const bad = r.find((x) => x.error)
+    if (bad) toast(bad.error.message)
+    else { toast(`Oferta -${pct}% aplicada a ${list.length} producto(s) por 48 h`); load() }
+  }
+
   return (
     <>
       <div className="cats">{stats.map(([l, v]) => <div key={l} className="stat glass"><b>{v}</b>{l}</div>)}</div>
@@ -79,6 +102,26 @@ function Panel({ orders }) {
       <div className="glass" style={{ borderRadius: 22, padding: 16, display: 'grid', gap: 10 }}>
         {ST.map((s) => <div key={s} style={{ fontSize: 12 }}>{s.replace('_', ' ')} · {cnt(s)}<div className="bar2" style={{ width: (cnt(s) / max) * 100 + '%' }} /></div>)}
       </div>
+
+      <h3>⚠️ Productos sin ventas<small>{noSales.length}</small></h3>
+      <div className="note">Productos que nunca se han vendido (o tienen sold_count = 0). Puedes ponerles oferta con un toque.</div>
+      {noSales.length === 0 ? (
+        <div className="empty" style={{ padding: 16 }}>¡Todos los productos tienen al menos una venta! 🎉</div>
+      ) : (
+        <>
+          <button className="btn p press" onClick={() => putOnSale(noSales)}>🏷️ Poner oferta a todos (−15% · 48 h)</button>
+          <div style={{ height: 8 }} />
+          {noSales.slice(0, 12).map((p) => (
+            <div key={p.id} className="ln glass">
+              <Art p={p} />
+              <div className="mid"><b>{p.name}</b>{bs(p.price)} · Stock {p.stock}</div>
+              <button className="btn g sm press" onClick={() => putOnSale([p])}>Oferta</button>
+            </div>
+          ))}
+          {noSales.length > 12 && <div className="note">…y {noSales.length - 12} más</div>}
+        </>
+      )}
+
       <h3>Pocas existencias</h3>
       {products.filter((p) => p.stock > 0 && p.stock <= 5).map((p) => <div key={p.id} className="ln glass"><div className="mid"><b>{p.name}</b>Quedan {p.stock}</div></div>)}
     </>
@@ -155,7 +198,7 @@ function Prods() {
       {products.map((p) => (
         <div className="ln glass" key={p.id}>
           <Art p={p} cat={cats.find((c) => c.id === p.category_id)} />
-          <div className="mid"><b>{p.name}</b>{bs(priceOf(p))} · Stock {p.stock}{!p.active && ' · oculto'}</div>
+          <div className="mid"><b>{p.name}</b>{bs(priceOf(p))} · Stock {p.stock}{!p.active && ' · oculto'}{(p.sold_count || 0) === 0 && ' · sin ventas'}</div>
           <div style={{ display: 'grid', gap: 4 }}>
             <button className="btn g sm press" onClick={() => patch(p.id, { stock: p.stock > 0 ? 0 : 10 }, p.stock > 0 ? 'Marcado como agotado' : 'Producto repuesto')}>{p.stock > 0 ? 'Agotado' : 'Reponer'}</button>
             <button className="btn g sm press" onClick={() => patch(p.id, { active: !p.active }, p.active ? 'Producto oculto' : 'Producto visible')}>{p.active ? 'Ocultar' : 'Mostrar'}</button>
@@ -228,7 +271,9 @@ function Orders({ orders, reload }) {
       {list.map((o) => (
         <div key={o.id} className="glass" style={{ borderRadius: 22, padding: 14, margin: '10px 0', fontSize: 13 }}>
           <b>{o.code}</b> · <b>{o.customer_name}</b> · {bs(o.total)} · {o.payment_method === 'qr' ? 'QR' : 'Efectivo'}<br />
-          📞 {o.phone}<br />📍 {o.address}<br />
+          📞 {o.phone}<br />📍 {o.address}
+          {o.delivery_date && <><br />📅 Fecha de entrega: {o.delivery_date}</>}
+          <br />
           <span style={{ color: 'var(--mut)' }}>{new Date(o.created_at).toLocaleString()}</span>
           <div style={{ margin: '6px 0' }}>{(o.order_items || []).map((i) => <div key={i.id}>• {i.quantity} × {i.product_name}{i.variant ? ' (' + i.variant + ')' : ''} — {bs(i.unit_price * i.quantity)}</div>)}</div>
           <div className="chips">{ST.map((s) => <button key={s} className={'chip glass press' + (o.status === s ? ' on' : '')} onClick={() => o.status !== s && setSt(o, s)}>{s.replace('_', ' ')}</button>)}</div>
@@ -282,18 +327,57 @@ function Disc() {
 function Cfg() {
   const { settings, load, toast } = useStore()
   const so = settings.socials || {}
-  const [f, setF] = useState({ store_name: settings.store_name || '', whatsapp: settings.whatsapp || '', contact: settings.contact || '', delivery_info: settings.delivery_info || '', promo_message: settings.promo_message || '', instagram: so.instagram || '', facebook: so.facebook || '', tiktok: so.tiktok || '' })
+  const [f, setF] = useState({
+    store_name: settings.store_name || '',
+    whatsapp: settings.whatsapp || '',
+    contact: settings.contact || '',
+    delivery_info: settings.delivery_info || '',
+    promo_message: settings.promo_message || '',
+    instagram: so.instagram || '',
+    facebook: so.facebook || '',
+    tiktok: so.tiktok || '',
+    theme: settings.theme || 'default',
+  })
   const set = (k, v) => setF({ ...f, [k]: v })
   const save = async () => {
     if (f.whatsapp.replace(/\D/g, '').length < 8) return toast('Escribe un WhatsApp válido con código de país')
-    const { error } = await supabase.from('settings').update({ store_name: f.store_name || 'COSMIX', whatsapp: f.whatsapp.replace(/\D/g, ''), contact: f.contact, delivery_info: f.delivery_info, promo_message: f.promo_message, socials: { instagram: f.instagram, facebook: f.facebook, tiktok: f.tiktok } }).eq('id', 1)
-    if (error) toast(error.message); else { toast('Configuración guardada ✅'); load() }
+    const { error } = await supabase.from('settings').update({
+      store_name: f.store_name || 'COSMIX',
+      whatsapp: f.whatsapp.replace(/\D/g, ''),
+      contact: f.contact,
+      delivery_info: f.delivery_info,
+      promo_message: f.promo_message,
+      socials: { instagram: f.instagram, facebook: f.facebook, tiktok: f.tiktok },
+      theme: f.theme || 'default',
+    }).eq('id', 1)
+    if (error) toast(error.message)
+    else {
+      toast('Configuración guardada ✅')
+      document.body.dataset.theme = f.theme || 'default'
+      load()
+    }
   }
   const F = ([k, l]) => <label className="fld" key={k}>{l}<input value={f[k]} onChange={(e) => set(k, e.target.value)} /></label>
   return (
     <>
       {[['store_name', 'Nombre de la tienda'], ['whatsapp', 'WhatsApp (con código de país)'], ['contact', 'Información de contacto'], ['delivery_info', 'Información de entregas'], ['promo_message', 'Mensaje promocional (barra superior)'], ['instagram', 'Instagram'], ['facebook', 'Facebook'], ['tiktok', 'TikTok']].map(F)}
-      <button className="btn p press" onClick={save}>Guardar configuración</button>
+
+      <h3 style={{ marginTop: 20 }}>🎨 Tema de temporada</h3>
+      <div className="note">El tema se aplica a todos los clientes al instante (colores + efectos).</div>
+      <div className="chips" style={{ flexWrap: 'wrap' }}>
+        {THEMES.map((t) => (
+          <button
+            key={t.id}
+            className={'chip glass press' + (f.theme === t.id ? ' on' : '')}
+            onClick={() => set('theme', t.id)}
+            style={{ fontSize: 14, padding: '10px 14px' }}
+          >
+            {t.emoji} {t.name}
+          </button>
+        ))}
+      </div>
+
+      <button className="btn p press" style={{ marginTop: 16 }} onClick={save}>Guardar configuración</button>
     </>
   )
 }
